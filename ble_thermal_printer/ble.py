@@ -8,6 +8,8 @@ import time
 from bleak import BleakClient, BleakScanner
 from bleak.backends.device import BLEDevice
 
+from . import bluez
+
 from .protocol import (
     DEVICE_INFO_LENGTH,
     DEVICE_INFO_QUERY,
@@ -91,8 +93,19 @@ class Printer:
         dev = self.device = await find(self.target, self.scan_timeout)
         log.info("Connecting: %s (%s)", dev.name, dev.address)
         cb = (lambda _c: self.on_disconnect(self)) if self.on_disconnect else None
+        if bluez.available():
+            await bluez.prefer_le(dev)
         self.client = BleakClient(dev, disconnected_callback=cb, timeout=15.0)
-        await self.client.connect()
+        try:
+            await self.client.connect()
+        except Exception as e:
+            if not bluez.is_bredr_error(e):
+                raise
+            # BlueZ took the printer for a Bluetooth Classic device; connect over LE ourselves.
+            log.info("BlueZ tried Bluetooth Classic (%s); retrying over LE", e)
+            await bluez.connect_le(dev)
+            self.client = BleakClient(dev, disconnected_callback=cb, timeout=15.0)
+            await self.client.connect()
         await self.client.start_notify(NOTIFY_UUID, self._on_notify)
         if self.chunk is None:
             self.chunk = max(20, min(self.client.mtu_size - 3, 237))
