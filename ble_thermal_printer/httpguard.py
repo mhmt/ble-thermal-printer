@@ -139,3 +139,12 @@ SECURITY_HEADERS = {
         "form-action 'none'; frame-ancestors 'none'"
     ),
 }
+
+# Behind Home Assistant Ingress the page is shown in an iframe of the HA frontend,
+# which has the same origin as the proxied page. Allow that, and only that.
+FRAMEABLE_HEADERS = {
+    **SECURITY_HEADERS,
+    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": SECURITY_HEADERS["Content-Security-Policy"].replace(
+        "frame-ancestors 'none'", "frame-ancestors 'self'"),
+}

@@ -40,6 +40,8 @@ def make_handler(mgr: ConnectionManager, hosts: set[str] | frozenset[str] | None
     api_v1: share one API instance (rate limits, idempotency keys) between listeners.
     """
     api_v1 = api_v1 or api.ApiV1(mgr)
+    base_headers = httpguard.FRAMEABLE_HEADERS if trusted_proxy else httpguard.SECURITY_HEADERS
+
     def full_state() -> dict:
         return {**mgr.snapshot(), "trims": config.all_trims(), "default_size": config.get_label_size()}
 
@@ -58,7 +60,7 @@ def make_handler(mgr: ConnectionManager, hosts: set[str] | frozenset[str] | None
         def _send(self, code: int, body: bytes, ctype: str, headers: dict | None = None) -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
-            for k, v in {**httpguard.SECURITY_HEADERS, **(headers or {})}.items():
+            for k, v in {**base_headers, **(headers or {})}.items():
                 self.send_header(k, v)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")

@@ -206,6 +206,16 @@ class ListenerTest(unittest.TestCase):
         evil = {**ha, "Origin": "https://evil.example"}
         self.assertEqual(self.call(port, "POST", "/api/print", {"kind": "text"}, evil)[0], 403)
 
+    def test_ingress_page_can_be_framed_by_same_origin(self):
+        # the HA frontend shows the Ingress panel in an iframe
+        port = self.start(server.make_handler(self.mgr, None, trusted_proxy="127.0.0.1"))
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.request("GET", "/", headers={"Host": "homeassistant.local:8123"})
+        r = conn.getresponse()
+        r.read()
+        self.assertEqual(r.getheader("X-Frame-Options"), "SAMEORIGIN")
+        self.assertIn("frame-ancestors 'self'", r.getheader("Content-Security-Policy"))
+
     def test_ingress_rejects_other_addresses(self):
         port = self.start(server.make_handler(self.mgr, None, trusted_proxy="172.30.32.2"))
         self.assertEqual(self.call(port, "GET", "/", headers={"Host": "x"})[0], 403)
