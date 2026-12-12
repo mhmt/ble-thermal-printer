@@ -47,6 +47,7 @@
   .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
   .checks { display: flex; flex-wrap: wrap; gap: 14px; margin: 4px 0 12px; }
   .checks label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .hint { margin: 0 0 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
   hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   .hidden { display: none !important; }
   .preview-wrap { display: flex; flex-direction: column; gap: 16px; }
@@ -299,6 +300,10 @@
 
     <div data-for="text">
       <label class="f"><span data-i18n="f_text"></span><textarea id="text">Hello World</textarea></label>
+      <div id="splitTextOpts" class="hidden">
+        <div class="checks"><label><input type="checkbox" id="split_diff"> <span data-i18n="split_diff"></span></label></div>
+        <label class="f hidden" id="text2Wrap"><span data-i18n="f_text2"></span><textarea id="text2"></textarea></label>
+      </div>
       <div class="row3">
         <label class="f"><span data-i18n="f_font_style"></span>
           <select id="font_style"><option value="bold" data-i18n="opt_bold"></option><option value="regular" data-i18n="opt_regular"></option><option value="mono" data-i18n="opt_mono"></option></select></label>
@@ -352,6 +357,17 @@
       <label><input type="checkbox" id="border"> <span data-i18n="border"></span></label>
       <label><input type="checkbox" id="invert"> <span data-i18n="invert"></span></label>
     </div>
+    <hr>
+    <div class="row">
+      <label class="f"><span data-i18n="f_split"></span>
+        <select id="split"><option value="none" data-i18n="opt_split_none"></option><option value="left_right" data-i18n="opt_split_lr"></option><option value="top_bottom" data-i18n="opt_split_tb"></option></select></label>
+      <label class="f split-only"><span data-i18n="f_split_gap"></span><input id="split_gap_mm" type="number" step="0.5" min="0" max="20" value="0"></label>
+    </div>
+    <div class="checks split-only">
+      <label><input type="checkbox" id="flip2"> <span data-i18n="flip2"></span></label>
+      <label><input type="checkbox" id="split_line" checked> <span data-i18n="split_line"></span></label>
+    </div>
+    <p class="hint split-only" data-i18n="split_hint"></p>
   </section>
 
   <section class="preview-wrap">
@@ -385,6 +401,11 @@ const I18N = {
     label_size: "Label size (mm)", f_width: "Width", f_height: "Height", f_margin: "Margin",
     f_rotate: "Rotate", f_density: "Density (1–15)", ph_device: "device", f_copies: "Copies",
     border: "Border", invert: "Invert colors", preview_alt: "Label preview",
+    f_split: "Split label", opt_split_none: "No split", opt_split_lr: "Side by side", opt_split_tb: "Stacked",
+    f_split_gap: "Gap between halves (mm)", flip2: "Second half upside down", split_line: "Cut/fold line",
+    split_diff: "Different text on each half", f_text2: "Second half",
+    split_hint: "Each half is laid out as its own label. For a cable flag, add a gap about the cable's circumference and fold the label around the cable at the line.",
+    e_split_too_small: "The label is too small to split; each half needs at least {min_mm} mm",
     meta: "{w}×{h} dots · {mw}×{mh} mm", legend_margin: "margin guide", legend_trim: "printer can't print here",
     calib_open: "Alignment", calib_title: "Printer alignment", calib_for: "For {w}×{h} mm labels · saved per label size",
     b_calibrate: "Print test label", b_save: "Save", b_reset: "Reset to 0", b_close: "Close",
@@ -463,6 +484,11 @@ const I18N = {
     label_size: "Etiket boyutu (mm)", f_width: "Genişlik", f_height: "Yükseklik", f_margin: "Kenar boşluğu",
     f_rotate: "Döndür", f_density: "Koyuluk (1–15)", ph_device: "cihaz", f_copies: "Kopya",
     border: "Çerçeve", invert: "Ters renk", preview_alt: "Etiket önizlemesi",
+    f_split: "Etiketi böl", opt_split_none: "Bölme yok", opt_split_lr: "Yan yana", opt_split_tb: "Alt alta",
+    f_split_gap: "Yarılar arası boşluk (mm)", flip2: "İkinci yarı ters", split_line: "Kesim/katlama çizgisi",
+    split_diff: "Her yarıya farklı metin", f_text2: "İkinci yarı",
+    split_hint: "Her yarı ayrı bir etiket gibi yerleşir. Kablo bayrağı için kablonun çevresi kadar boşluk bırakıp etiketi çizgiden kablonun etrafına katla.",
+    e_split_too_small: "Etiket ikiye bölünemeyecek kadar küçük; her yarı en az {min_mm} mm olmalı",
     meta: "{w}×{h} nokta · {mw}×{mh} mm", legend_margin: "kenar boşluğu kılavuzu", legend_trim: "yazıcı burayı basamıyor",
     calib_open: "Hizalama", calib_title: "Yazıcı hizalaması", calib_for: "{w}×{h} mm etiketler için · etiket boyutu başına kaydedilir",
     b_calibrate: "Test etiketi bas", b_save: "Kaydet", b_reset: "0'a sıfırla", b_close: "Kapat",
@@ -567,7 +593,8 @@ function setLang(l) {
 // ================= editor =================
 const $ = id => document.getElementById(id);
 const FIELDS = ["text","font_style","align","font_size","qr_data","caption","caption_side","bc_data","barcode_kind",
-  "show_text","dither","width_mm","height_mm","margin_mm","rotate","density","copies","border","invert"];
+  "show_text","dither","width_mm","height_mm","margin_mm","rotate","density","copies","border","invert",
+  "split","split_gap_mm","flip2","split_line","split_diff","text2"];
 let kind = "text", imageData = null, timer = null, seq = 0;
 
 function save() {
@@ -625,7 +652,16 @@ function payload() {
     barcode_kind: v("barcode_kind"), show_text: c("show_text"), dither: c("dither"), image: imageData,
     width_mm: +v("width_mm"), height_mm: +v("height_mm"), margin_mm: +v("margin_mm"), rotate: +v("rotate"),
     density: v("density") || null, copies: +v("copies") || 1, border: c("border"), invert: c("invert"),
+    split: v("split"), split_gap_mm: +v("split_gap_mm") || 0, flip2: c("flip2"), split_line: c("split_line"),
+    text2: v("split") !== "none" && c("split_diff") ? v("text2") : null,
   };
+}
+
+function updateSplitUI() {
+  const on = $("split").value !== "none";
+  document.querySelectorAll(".split-only").forEach(e => e.classList.toggle("hidden", !on));
+  $("splitTextOpts").classList.toggle("hidden", !on);
+  $("text2Wrap").classList.toggle("hidden", !(on && $("split_diff").checked));
 }
 
 function setKind(k) {
@@ -653,7 +689,7 @@ function setMsgErr(err) {
 }
 const clearMsg = () => setMsgKey("");
 
-function schedule() { clearTimeout(timer); timer = setTimeout(refresh, 180); markPreset(); save(); }
+function schedule() { clearTimeout(timer); timer = setTimeout(refresh, 180); markPreset(); updateSplitUI(); save(); }
 
 let previewSize = null, marginPx = 0, trimPx = [0, 0];
 function updateMeta() {
@@ -670,7 +706,7 @@ async function refresh() {
     const r = await post("api/preview", payload());
     if (my !== seq) return;
     if (!r.ok) { setMsgErr((await r.json()).error); return; }
-    marginPx = +(r.headers.get("X-Margin-Px") || 0);
+    marginPx = $("split").value === "none" ? +(r.headers.get("X-Margin-Px") || 0) : 0;  // one guide doesn't fit two halves
     trimPx = (r.headers.get("X-Trim-Px") || "0,0").split(",").map(Number);
     const url = URL.createObjectURL(await r.blob());
     const img = $("preview");
@@ -983,7 +1019,7 @@ $("tokList").onclick = async e => {
 };
 
 applyStatic(); $("chipText").textContent = t("loading"); $("printBtn").textContent = t("b_print");
-load(); markPreset(); refresh(); poll();
+load(); markPreset(); updateSplitUI(); refresh(); poll();
 </script>
 </body>
 </html>

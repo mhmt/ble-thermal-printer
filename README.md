@@ -6,7 +6,7 @@ Desktop client for the **MPIA P1** Bluetooth thermal label printer (and other pr
 
 ## Features
 
-- **Web interface** with a live preview: text, QR, barcode and image labels; label-size presets, rotation, border, inverted colors, density and copies.
+- **Web interface** with a live preview: text, QR, barcode and image labels; label-size presets, rotation, border, inverted colors, density and copies. Labels can be split into two halves, e.g. for cable flags.
 - **Connection management:** scan, pick a printer, connect or disconnect, and auto-reconnect when the printer is turned back on. Shows live status (cover open, out of paper, …) and an event log. It remembers the last printer.
 - **Command-line tool** for scripting and one-off prints.
 - **HTTP API** with tokens for scripts, Home Assistant and webhooks (`/api/v1`).
@@ -35,10 +35,13 @@ python3 -m venv .venv
 .venv/bin/ble-thermal-printer serve  # opens http://127.0.0.1:8765
 ```
 
+On macOS you can also double-click `start.command` in Finder. On the first run it creates `.venv` and installs the app. If the server is already running, it only opens the page.
+
 - Design the label on the left; the preview on the right updates as you type. Press **Print** or `⌘P` / `Ctrl+P`.
 - The status chip in the top right opens the **connection panel**: scan, connect, disconnect, toggle auto-reconnect, device details and the event log.
 - **Alignment** opens the calibration dialog (see below).
 - **EN / TR** switches the interface language (remembered in the browser).
+- **Split label** prints two half-size labels on one: side by side or stacked. Both halves show the same content; for text you can give each half its own text, and an automatic font size is then shared so the halves match. Options: a blank gap between the halves, the second half upside down, and a dashed cut/fold line. For a cable flag, set the gap to about the cable's circumference and fold the label around the cable.
 
 The last printer is stored in `~/.config/ble-thermal-printer/config.json` and connected automatically on startup (disable with `--no-autoconnect`).
 
@@ -77,7 +80,7 @@ curl -X POST http://printer.local:8765/api/v1/print \
   -d '{"kind": "qr", "data": "https://example.com/o/1042", "caption": "#1042", "width_mm": 50, "height_mm": 16}'
 ```
 
-**Label JSON** uses the same fields as the web interface. The fields are `kind` (`text`, `qr`, `barcode`, `image`), `text`, `data`, `caption`, `barcode_kind` and `image` (a `data:` URL), plus `width_mm`, `height_mm`, `margin_mm`, `rotate`, `border`, `invert`, `density` and `copies`. Missing sizes use `label_size` from the config. The calibrated trim is applied automatically.
+**Label JSON** uses the same fields as the web interface. The fields are `kind` (`text`, `qr`, `barcode`, `image`), `text`, `data`, `caption`, `barcode_kind` and `image` (a `data:` URL), plus `width_mm`, `height_mm`, `margin_mm`, `rotate`, `border`, `invert`, `density` and `copies`. To split the label, add `split` (`left_right` or `top_bottom`), optionally `split_gap_mm`, `flip2`, `split_line` and, for text, `text2`. Missing sizes use `label_size` from the config. The calibrated trim is applied automatically.
 
 **Behavior**
 - **Printing is synchronous.** If the printer is not connected or not ready (for example the cover is open or it is out of paper), the call fails right away with `503` and the error code. The job is not queued. The server keeps reconnecting in the background as usual.
@@ -129,11 +132,13 @@ ble-thermal-printer qr "https://example.com" --caption "Example"
 ble-thermal-printer barcode 8690000000011 --kind ean13
 ble-thermal-printer image logo.png --no-dither
 ble-thermal-printer text "Vertical" --rotate 90
+ble-thermal-printer text "NAS-01" --size 50x16 --split left_right --gap 4   # cable flag
+ble-thermal-printer text "Flour" --text2 "Sugar" --split left_right         # two labels to cut apart
 ble-thermal-printer text "Test" --preview out.png         # save a PNG instead of printing
 ble-thermal-printer calibrate --size 40x30                # print an alignment test label
 ```
 
-Common options: `--size WxH` (mm, default `40x30` or `label_size` from the config), `--margin`, `--density 1-15`, `--copies`, `--rotate`, `--border`, `--invert`, `--printer NAME_OR_ADDRESS`, `--trim-top/--trim-bottom MM`.
+Common options: `--size WxH` (mm, default `40x30` or `label_size` from the config), `--margin`, `--density 1-15`, `--copies`, `--rotate`, `--border`, `--invert`, `--printer NAME_OR_ADDRESS`, `--trim-top/--trim-bottom MM`, `--split left_right|top_bottom` with `--gap MM`, `--flip2`, `--no-split-line` (and `--text2` for text).
 
 Output is in English. Use `--lang tr` (anywhere in the command) or `BLE_THERMAL_PRINTER_LANG=tr` for Turkish.
 

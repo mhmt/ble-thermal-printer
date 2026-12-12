@@ -32,6 +32,10 @@ def add_common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--invert", action="store_true", help=t("h_invert"))
     p.add_argument("--trim-top", type=float, metavar="MM", help=t("h_trim_top"))
     p.add_argument("--trim-bottom", type=float, metavar="MM", help=t("h_trim_bottom"))
+    p.add_argument("--split", choices=["left_right", "top_bottom"], help=t("h_split"))
+    p.add_argument("--gap", type=float, default=0.0, metavar="MM", help=t("h_gap"))
+    p.add_argument("--flip2", action="store_true", help=t("h_flip2"))
+    p.add_argument("--no-split-line", action="store_true", help=t("h_no_split_line"))
 
 
 def build_image(args) -> tuple[Image.Image, render.Label]:
@@ -40,11 +44,14 @@ def build_image(args) -> tuple[Image.Image, render.Label]:
     common = dict(width_mm=w, height_mm=h, margin_mm=args.margin, rotate=args.rotate,
                   border=args.border, invert=args.invert,
                   trim_top_mm=top if args.trim_top is None else args.trim_top,
-                  trim_bottom_mm=bottom if args.trim_bottom is None else args.trim_bottom)
+                  trim_bottom_mm=bottom if args.trim_bottom is None else args.trim_bottom,
+                  split=args.split or "none", split_gap_mm=args.gap, flip2=args.flip2,
+                  split_line=not args.no_split_line)
     if args.cmd == "calibrate":
         return render.render_calibration(w, h)
     if args.cmd == "text":
-        return render.compose("text", text=args.text.replace("\\n", "\n"), font_style=args.font_style,
+        text2 = None if args.text2 is None else args.text2.replace("\\n", "\n")
+        return render.compose("text", text=args.text.replace("\\n", "\n"), text2=text2, font_style=args.font_style,
                               font_size=args.font_size, font_path=args.font, align=args.align, **common)
     if args.cmd == "image":
         return render.compose("image", image=args.path, dither=not args.no_dither, **common)
@@ -175,6 +182,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--font-style", choices=["regular", "bold", "mono"], default="bold", help=t("h_font_style"))
     s.add_argument("--font", help=t("h_font"))
     s.add_argument("--align", choices=["left", "center", "right"], default="center", help=t("h_align"))
+    s.add_argument("--text2", help=t("h_text2"))
     add_common(s)
 
     s = sub.add_parser("image", help=t("h_image"))

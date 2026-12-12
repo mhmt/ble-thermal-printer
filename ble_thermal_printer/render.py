@@ -256,39 +256,22 @@ def effective_margin_mm(margin_mm: float, border: bool) -> float:
     return max(margin_mm, BORDER_INSET_MM + 1.5) if border else margin_mm
 
 
-def compose(kind: str, *, width_mm: float, height_mm: float, margin_mm: float = 1.5,
-            rotate: int = 0, border: bool = False, invert: bool = False,
-            text: str = "", font_style: str = "bold", font_size: int | None = None,
-            font_path: str | None = None, align: str = "center",
-            data: str = "", caption: str | None = None, caption_side: str = "right",
-            barcode_kind: str = "code128", show_text: bool = True,
-            image: "Image.Image | str | None" = None, dither: bool = True,
-            trim_top_mm: float = 0.0, trim_bottom_mm: float = 0.0) -> tuple[Image.Image, Label]:
-    """Lay out the label and return the 1-bit image to send to the printer.
-
-    trim_top_mm / trim_bottom_mm: bands the printer can't put on the label (measured with
-    `ble-thermal-printer calibrate`). Content, margins and border are laid out in the remaining area.
-    """
-    if trim_top_mm > 0 or trim_bottom_mm > 0:
-        inner_h = height_mm - trim_top_mm - trim_bottom_mm
-        if inner_h < 3:
-            raise RenderError("trim_too_large", "Unprintable area leaves no room for content")
-        inner, _ = compose(kind, width_mm=width_mm, height_mm=inner_h, margin_mm=margin_mm, rotate=rotate,
-                           border=border, invert=invert, text=text, font_style=font_style,
-                           font_size=font_size, font_path=font_path, align=align, data=data,
-                           caption=caption, caption_side=caption_side, barcode_kind=barcode_kind,
-                           show_text=show_text, image=image, dither=dither)
-        target = Label(width_mm, height_mm, margin_mm=margin_mm)
-        canvas = target.canvas()
-        canvas.paste(inner.convert("L"), (0, round(trim_top_mm * target.dots_per_mm)))
-        return to_1bit(canvas, dither=False), target
-    target = Label(width_mm, height_mm, margin_mm=margin_mm)
-    tw, th = target.size_px
+def _design_label(width_mm: float, height_mm: float, margin_mm: float, border: bool, rotate: int) -> Label:
+    """The canvas content is laid out on: rotated for 90/270, with the margin a border needs."""
+    tw, th = Label(width_mm, height_mm).size_px
     margin_mm = effective_margin_mm(margin_mm, border)
     if rotate in (90, 270):
-        design = Label(height_mm, width_mm, margin_mm=margin_mm, max_width_px=th, max_height_px=tw)
-    else:
-        design = Label(width_mm, height_mm, margin_mm=margin_mm)
+        return Label(height_mm, width_mm, margin_mm=margin_mm, max_width_px=th, max_height_px=tw)
+    return Label(width_mm, height_mm, margin_mm=margin_mm)
+
+
+def _compose_single(kind: str, width_mm: float, height_mm: float, *, margin_mm: float, rotate: int,
+                    border: bool, invert: bool, text: str, font_style: str, font_size: int | None,
+                    font_path: str | None, align: str, data: str, caption: str | None, caption_side: str,
+                    barcode_kind: str, show_text: bool, image, dither: bool) -> Image.Image:
+    target = Label(width_mm, height_mm, margin_mm=margin_mm)
+    tw, th = target.size_px
+    design = _design_label(width_mm, height_mm, margin_mm, border, rotate)
 
     if kind == "text":
         img = render_text(design, text, style=font_style, font_size=font_size,
@@ -315,7 +298,102 @@ def compose(kind: str, *, width_mm: float, height_mm: float, margin_mm: float = 
     img = to_1bit(img, dither=False)
     if invert:
         img = ImageOps.invert(img.convert("L")).convert("1")
-    return img, target
+    return img
+
+
+SPLITS = ("none", "left_right", "top_bottom")
+MIN_HALF_MM = 4
+
+
+def _fitted_font_size(text: str, label: Label, style: str, font_path: str | None) -> int:
+    x0, y0, x1, y1 = label.inner_box()
+    font = _text_block(text, x1 - x0, y1 - y0, style=style, font_size=None, font_path=font_path,
+                       wrap=True, line_spacing=1.05)[0]
+    return int(font.size)
+
+
+def _compose_split(kind: str, target: Label, split: str, text2: str | None, gap_mm: float,
+                   flip2: bool, split_line: bool, opts: dict) -> Image.Image:
+    """Two half-size labels side by side (left_right) or stacked (top_bottom).
+
+    Both halves show the same content, unless text2 gives the second half its own text. With an
+    automatic font size, two different texts get the same (smaller) size so the halves match.
+    flip2 turns the second half upside down, for labels folded around a cable.
+    """
+    tw, th = target.size_px
+    dpm = target.dots_per_mm
+    across = split == "left_right"
+    gap = round(gap_mm * dpm)
+    half = ((tw if across else th) - gap) // 2
+    if half < MIN_HALF_MM * dpm:
+        raise RenderError("split_too_small", "Label is too small to split", min_mm=MIN_HALF_MM)
+    w_mm, h_mm = (half / dpm, target.height_mm) if across else (target.width_mm, half / dpm)
+
+    texts = [opts["text"], opts["text"] if text2 is None else text2]
+    o = dict(opts)
+    if kind == "text" and text2 is not None and not o["font_size"]:
+        design = _design_label(w_mm, h_mm, o["margin_mm"], o["border"], o["rotate"])
+        sizes = [_fitted_font_size(t, design, o["font_style"], o["font_path"]) for t in texts if t.strip()]
+        if sizes:
+            o["font_size"] = min(sizes)
+
+    canvas = target.canvas()
+    for i, t in enumerate(texts):
+        part = _compose_single(kind, w_mm, h_mm, **{**o, "text": t}).convert("L")
+        box = (half, th) if across else (tw, half)
+        if part.size != box:  # widths are rounded up to whole bytes; trim back to the half
+            dx, dy = (part.width - box[0]) // 2, (part.height - box[1]) // 2
+            part = part.crop((dx, dy, dx + box[0], dy + box[1]))
+        if flip2 and i == 1:
+            part = part.rotate(180)
+        offset = i * (half + gap)
+        canvas.paste(part, (offset, 0) if across else (0, offset))
+
+    if split_line:
+        fill = 255 if (o["invert"] and gap == 0) else 0
+        mid = half + gap // 2
+        d = ImageDraw.Draw(canvas)
+        for p in range(0, th if across else tw, 8):  # dashed: 4 dots on, 4 off
+            d.line((mid, p, mid, p + 3) if across else (p, mid, p + 3, mid), fill=fill, width=2)
+    return to_1bit(canvas, dither=False)
+
+
+def compose(kind: str, *, width_mm: float, height_mm: float, margin_mm: float = 1.5,
+            rotate: int = 0, border: bool = False, invert: bool = False,
+            text: str = "", font_style: str = "bold", font_size: int | None = None,
+            font_path: str | None = None, align: str = "center",
+            data: str = "", caption: str | None = None, caption_side: str = "right",
+            barcode_kind: str = "code128", show_text: bool = True,
+            image: "Image.Image | str | None" = None, dither: bool = True,
+            trim_top_mm: float = 0.0, trim_bottom_mm: float = 0.0,
+            split: str = "none", text2: str | None = None, split_gap_mm: float = 0.0,
+            flip2: bool = False, split_line: bool = True) -> tuple[Image.Image, Label]:
+    """Lay out the label and return the 1-bit image to send to the printer.
+
+    trim_top_mm / trim_bottom_mm: bands the printer can't put on the label (measured with
+    `ble-thermal-printer calibrate`). Content, margins and border are laid out in the remaining area.
+    split: "left_right" or "top_bottom" prints two half-size labels (see _compose_split);
+    split_gap_mm leaves a blank strip between them and split_line draws a dashed cut/fold line.
+    """
+    if split not in SPLITS:
+        raise RenderError("unknown_split", f"Unknown split: {split}", split=split)
+    opts = dict(margin_mm=margin_mm, rotate=rotate, border=border, invert=invert, text=text,
+                font_style=font_style, font_size=font_size, font_path=font_path, align=align, data=data,
+                caption=caption, caption_side=caption_side, barcode_kind=barcode_kind,
+                show_text=show_text, image=image, dither=dither)
+    target = Label(width_mm, height_mm, margin_mm=margin_mm)
+    if trim_top_mm > 0 or trim_bottom_mm > 0:
+        inner_h = height_mm - trim_top_mm - trim_bottom_mm
+        if inner_h < 3:
+            raise RenderError("trim_too_large", "Unprintable area leaves no room for content")
+        inner, _ = compose(kind, width_mm=width_mm, height_mm=inner_h, split=split, text2=text2,
+                           split_gap_mm=split_gap_mm, flip2=flip2, split_line=split_line, **opts)
+        canvas = target.canvas()
+        canvas.paste(inner.convert("L"), (0, round(trim_top_mm * target.dots_per_mm)))
+        return to_1bit(canvas, dither=False), target
+    if split != "none":
+        return _compose_split(kind, target, split, text2, split_gap_mm, flip2, split_line, opts), target
+    return _compose_single(kind, width_mm, height_mm, **opts), target
 
 
 def render_calibration(width_mm: float, height_mm: float) -> tuple[Image.Image, Label]:

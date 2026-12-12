@@ -16,12 +16,13 @@ from dataclasses import dataclass, field
 from PIL import Image
 
 from . import config
-from .render import RenderError
+from .render import SPLITS, RenderError
 
 # Ranges match the web UI inputs; the print head is 48 mm wide, labels can be long.
 WIDTH_MM = (10.0, 60.0)
 HEIGHT_MM = (5.0, 200.0)
 MARGIN_MM = (0.0, 10.0)
+SPLIT_GAP_MM = (0.0, 20.0)
 TRIM_MM = (0.0, 10.0)
 FONT_SIZE = (6, 300)
 DENSITY = (1, 15)
@@ -176,7 +177,13 @@ def label_request(req, *, max_copies: int = COPIES[1]) -> LabelRequest:
         margin_mm=out.margin_mm, border=out.border,
         rotate=int(_choice(req, "rotate", ROTATIONS, 0)),
         invert=_bool(req, "invert", False),
+        split=_choice(req, "split", SPLITS, "none"),
     )
+    if kw["split"] != "none":
+        kw.update(split_gap_mm=_number(req, "split_gap_mm", *SPLIT_GAP_MM, default=0.0),
+                  flip2=_bool(req, "flip2", False), split_line=_bool(req, "split_line", True))
+        if kind == "text" and req.get("text2") is not None:  # null/absent: same text on both halves
+            kw["text2"] = _str(req, "text2", MAX_TEXT)
     if kind == "text":
         kw.update(text=_str(req, "text", MAX_TEXT),
                   font_style=_choice(req, "font_style", FONT_STYLES, "bold"),
