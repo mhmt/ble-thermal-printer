@@ -42,7 +42,17 @@ def address_type(dev: BLEDevice) -> str:
 
 
 def is_bredr_error(exc: BaseException) -> bool:
-    return getattr(exc, "dbus_error", None) in BREDR_ERRORS
+    """True if BlueZ tried, and failed, a Bluetooth Classic connection.
+
+    Depending on the BlueZ version and code path this is an org.bluez.Error.BREDR.* error,
+    or another error name (e.g. org.bluez.Error.NotAvailable) whose detail is one of the
+    "br-connection-*" reasons, such as br-connection-profile-unavailable.
+    """
+    name = getattr(exc, "dbus_error", None) or ""
+    if name in BREDR_ERRORS or name.startswith("org.bluez.Error.BREDR."):
+        return True
+    details = getattr(exc, "dbus_error_details", None) or ""
+    return details.startswith("br-connection-")
 
 
 async def _call(path: str, interface: str, member: str, signature: str = "", body: list | None = None):
@@ -77,15 +87,24 @@ async def prefer_le(dev: BLEDevice) -> bool:
     try:
         reply = await _call(path, "org.freedesktop.DBus.Properties", "Set", "ssv",
                             ["org.bluez.Device1", "PreferredBearer", Variant("s", "le")])
+        err = _error(reply)
     except Exception as e:  # noqa: BLE001 - best effort
-        log.debug("PreferredBearer: %s", e)
-        return False
-    err = _error(reply)
+        err = str(e)
     if err:
-        log.debug("PreferredBearer not available (%s)", err)
+        _report("BlueZ: PreferredBearer not available (%s); will fall back to ConnectDevice if needed", err)
         return False
-    log.debug("PreferredBearer set to le for %s", path)
+    _report("BlueZ: PreferredBearer set to le")
     return True
+
+
+_reported = False
+
+
+def _report(msg: str, *args) -> None:
+    """Log at INFO the first time (shows which workaround applies), at DEBUG after that."""
+    global _reported
+    log.log(logging.DEBUG if _reported else logging.INFO, msg, *args)
+    _reported = True
 
 
 async def connect_le(dev: BLEDevice) -> None:

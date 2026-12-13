@@ -75,6 +75,14 @@ class BluezCalls(unittest.TestCase):
 
     def test_is_bredr_error(self, _):
         self.assertTrue(bluez.is_bredr_error(BREDR))
+        # newer BlueZ reports the reason as the detail of another error name
+        self.assertTrue(bluez.is_bredr_error(
+            BleakDBusError("org.bluez.Error.NotAvailable", ["br-connection-profile-unavailable"])))
+        self.assertTrue(bluez.is_bredr_error(
+            BleakDBusError("org.bluez.Error.Failed", ["br-connection-page-timeout"])))
+        self.assertFalse(bluez.is_bredr_error(
+            BleakDBusError("org.bluez.Error.Failed", ["le-connection-abort-by-local"])))
+        self.assertFalse(bluez.is_bredr_error(BleakDBusError("org.bluez.Error.NotAvailable", [])))
         self.assertFalse(bluez.is_bredr_error(BleakDBusError("org.bluez.Error.Failed", [])))
         self.assertFalse(bluez.is_bredr_error(TimeoutError()))
 
@@ -112,6 +120,15 @@ class ConnectFallback(unittest.TestCase):
             run(p.connect())
         connect_le.assert_awaited_once_with(DEV)
         self.assertEqual(len(FakeClient.instances), 2)
+        self.assertTrue(p.is_connected)
+
+    def test_retries_over_le_after_br_connection_reason(self, _):
+        FakeClient.connect_errors = [
+            BleakDBusError("org.bluez.Error.NotAvailable", ["br-connection-profile-unavailable"])]
+        with mock.patch.object(bluez, "connect_le", mock.AsyncMock()) as connect_le:
+            p = ble.Printer()
+            run(p.connect())
+        connect_le.assert_awaited_once_with(DEV)
         self.assertTrue(p.is_connected)
 
     def test_other_errors_propagate(self, _):
