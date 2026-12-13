@@ -4,7 +4,8 @@
 cd "$(dirname "$0")" || exit 1
 set -e
 
-URL="http://127.0.0.1:8765/"
+PORT="${PORT:-8765}"  # change the port here
+URL="http://127.0.0.1:$PORT/"
 
 if [ ! -x .venv/bin/ble-thermal-printer ]; then
   echo "First run: installing into .venv ..."
@@ -19,4 +20,4 @@ if curl -fs -o /dev/null --max-time 2 "$URL"; then
   exit 0
 fi
 
-exec .venv/bin/ble-thermal-printer serve
+exec .venv/bin/ble-thermal-printer serve --port "$PORT"

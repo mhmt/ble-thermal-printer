@@ -35,7 +35,7 @@ python3 -m venv .venv
 .venv/bin/ble-thermal-printer serve  # opens http://127.0.0.1:8765
 ```
 
-On macOS you can also double-click `start.command` in Finder. On the first run it creates `.venv` and installs the app. If the server is already running, it only opens the page.
+On macOS you can also double-click `start.command` in Finder. On the first run it creates `.venv` and installs the app. If the server is already running, it only opens the page. It uses port 8765; to change it, edit `PORT` at the top of the script.
 
 - Design the label on the left; the preview on the right updates as you type. Press **Print** or `⌘P` / `Ctrl+P`.
 - The status chip in the top right opens the **connection panel**: scan, connect, disconnect, toggle auto-reconnect, device details and the event log.
